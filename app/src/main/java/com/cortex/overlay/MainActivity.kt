@@ -1,13 +1,14 @@
 package com.cortex.overlay
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -28,8 +29,8 @@ class MainActivity : Activity() {
             }
         }
         val b2 = Button(this).apply {
-            text = "২. Quotex সিলেক্ট করুন"
-            setOnClickListener { selectLast() }
+            text = "২. তালিকা থেকে Quotex বাছুন"
+            setOnClickListener { pickApp() }
         }
         val b3 = Button(this).apply {
             text = "সিলেকশন মুছুন"
@@ -50,23 +51,26 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    private fun selectLast() {
-        val last = prefs().getString("last", null)
-        if (last == null || last.contains("launcher") || last.contains("systemui")) {
-            Toast.makeText(
-                this,
-                "আগে Accessibility চালু করে Quotex খুলুন, তারপর Recents থেকে এখানে ফিরে আসুন",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-        prefs().edit().putString("target", last).apply()
-        refresh()
+    private fun pickApp() {
+        val pm = packageManager
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(main, 0)
+            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+            .filter { it.second != packageName }
+            .sortedBy { it.first.lowercase() }
+        val names = apps.map { "${it.first}\n${it.second}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Quotex অ্যাপটা বাছুন")
+            .setItems(names) { _, i ->
+                prefs().edit().putString("target", apps[i].second).apply()
+                refresh()
+            }
+            .show()
     }
 
     private fun refresh() {
         val t = prefs().getString("target", null)
-        status.text = if (t == null) "Quotex এখনো সিলেক্ট করা হয়নি"
+        status.text = if (t == null) "অ্যাপ এখনো সিলেক্ট করা হয়নি"
         else "সিলেক্ট করা অ্যাপ: $t"
     }
 }
