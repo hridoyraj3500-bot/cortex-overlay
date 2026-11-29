@@ -7,7 +7,9 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -19,29 +21,36 @@ import kotlin.math.abs
 class QuotexWatcher : AccessibilityService() {
     private var wm: WindowManager? = null
     private var bubble: TextView? = null
-    private var ignored: Set<String> = emptySet()
+    private val handler = Handler(Looper.getMainLooper())
+    private val check = Runnable { verify() }
+
+    private fun target(): String? =
+        getSharedPreferences("cortex", MODE_PRIVATE).getString("target", null)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val home = packageManager
-            .resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-            ?.activityInfo?.packageName
-        ignored = setOfNotNull(packageName, home, "com.android.systemui")
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = e.packageName?.toString() ?: return
-        if (pkg.contains("inputmethod") || pkg.contains("keyboard")) return
-        if (pkg in ignored) {
-            hide()
+        if (pkg == target()) show()
+        handler.removeCallbacks(check)
+        handler.postDelayed(check, 700)
+    }
+
+    private fun verify() {
+        val t = target() ?: return
+        val active = rootInActiveWindow?.packageName?.toString() ?: return
+        if (active == t) {
+            show()
             return
         }
-        val p = getSharedPreferences("cortex", MODE_PRIVATE)
-        p.edit().putString("last", pkg).apply()
-        if (pkg == p.getString("target", null)) show() else hide()
+        val transient = active == "com.android.systemui" ||
+            active.contains("inputmethod") ||
+            active.contains("keyboard")
+        if (!transient) hide()
     }
 
     private fun show() {
@@ -110,6 +119,7 @@ class QuotexWatcher : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        handler.removeCallbacks(check)
         hide()
         super.onDestroy()
     }
