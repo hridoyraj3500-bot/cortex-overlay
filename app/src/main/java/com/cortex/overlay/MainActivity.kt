@@ -1,19 +1,16 @@
 package com.cortex.overlay
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
-
-    private fun prefs() = getSharedPreferences("cortex", MODE_PRIVATE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,13 +26,25 @@ class MainActivity : Activity() {
             }
         }
         val b2 = Button(this).apply {
-            text = "২. তালিকা থেকে Quotex বাছুন"
-            setOnClickListener { pickApp() }
+            text = "২. বৃত্ত দেখান"
+            setOnClickListener {
+                val s = QuotexWatcher.instance
+                if (s == null) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "আগে Accessibility-তে Cortex Overlay চালু করুন",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    s.showBubble()
+                }
+                refresh()
+            }
         }
         val b3 = Button(this).apply {
-            text = "সিলেকশন মুছুন"
+            text = "৩. বৃত্ত লুকান"
             setOnClickListener {
-                prefs().edit().remove("target").apply()
+                QuotexWatcher.instance?.hideBubble()
                 refresh()
             }
         }
@@ -51,26 +60,12 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    private fun pickApp() {
-        val pm = packageManager
-        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(main, 0)
-            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
-            .filter { it.second != packageName }
-            .sortedBy { it.first.lowercase() }
-        val names = apps.map { "${it.first}\n${it.second}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Quotex অ্যাপটা বাছুন")
-            .setItems(names) { _, i ->
-                prefs().edit().putString("target", apps[i].second).apply()
-                refresh()
-            }
-            .show()
-    }
-
     private fun refresh() {
-        val t = prefs().getString("target", null)
-        status.text = if (t == null) "অ্যাপ এখনো সিলেক্ট করা হয়নি"
-        else "সিলেক্ট করা অ্যাপ: $t"
+        val s = QuotexWatcher.instance
+        status.text = when {
+            s == null -> "সার্ভিস বন্ধ আছে (Accessibility চালু করুন)"
+            s.isShowing() -> "সার্ভিস চালু, বৃত্ত দেখা যাচ্ছে"
+            else -> "সার্ভিস চালু, বৃত্ত লুকানো"
+        }
     }
 }
