@@ -3,13 +3,10 @@ package com.cortex.overlay
 import android.accessibilityservice.AccessibilityService
 import android.app.Service
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -21,39 +18,24 @@ import kotlin.math.abs
 class QuotexWatcher : AccessibilityService() {
     private var wm: WindowManager? = null
     private var bubble: TextView? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private val check = Runnable { verify() }
 
-    private fun target(): String? =
-        getSharedPreferences("cortex", MODE_PRIVATE).getString("target", null)
+    companion object {
+        var instance: QuotexWatcher? = null
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        instance = this
     }
 
-    override fun onAccessibilityEvent(e: AccessibilityEvent) {
-        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = e.packageName?.toString() ?: return
-        if (pkg == target()) show()
-        handler.removeCallbacks(check)
-        handler.postDelayed(check, 700)
-    }
+    override fun onAccessibilityEvent(e: AccessibilityEvent) {}
 
-    private fun verify() {
-        val t = target() ?: return
-        val active = rootInActiveWindow?.packageName?.toString() ?: return
-        if (active == t) {
-            show()
-            return
-        }
-        val transient = active == "com.android.systemui" ||
-            active.contains("inputmethod") ||
-            active.contains("keyboard")
-        if (!transient) hide()
-    }
+    override fun onInterrupt() {}
 
-    private fun show() {
+    fun isShowing(): Boolean = bubble != null
+
+    fun showBubble() {
         if (bubble != null) return
         val manager = wm ?: return
         val size = 160
@@ -83,12 +65,14 @@ class QuotexWatcher : AccessibilityService() {
         var tx = 0f
         var ty = 0f
         var moved = false
+        var downAt = 0L
         v.setOnTouchListener { _, ev ->
             when (ev.action) {
                 MotionEvent.ACTION_DOWN -> {
                     sx = lp.x; sy = lp.y
                     tx = ev.rawX; ty = ev.rawY
                     moved = false
+                    downAt = System.currentTimeMillis()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (ev.rawX - tx).toInt()
@@ -98,7 +82,12 @@ class QuotexWatcher : AccessibilityService() {
                     lp.y = sy + dy
                     manager.updateViewLayout(v, lp)
                 }
-                MotionEvent.ACTION_UP -> if (!moved) onTap()
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        val held = System.currentTimeMillis() - downAt
+                        if (held > 2000) hideBubble() else onTap()
+                    }
+                }
             }
             true
         }
@@ -106,7 +95,7 @@ class QuotexWatcher : AccessibilityService() {
         bubble = v
     }
 
-    private fun hide() {
+    fun hideBubble() {
         val v = bubble ?: return
         try { wm?.removeView(v) } catch (_: Exception) {}
         bubble = null
@@ -116,11 +105,9 @@ class QuotexWatcher : AccessibilityService() {
         Toast.makeText(this, "বিশ্লেষণ পরের ধাপে যোগ হবে", Toast.LENGTH_SHORT).show()
     }
 
-    override fun onInterrupt() {}
-
     override fun onDestroy() {
-        handler.removeCallbacks(check)
-        hide()
+        hideBubble()
+        instance = null
         super.onDestroy()
     }
 }
